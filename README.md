@@ -392,7 +392,7 @@ Aturan secara spesifik membuang paket ICMP bertipe `echo-request` (kode tipe `8`
 * **Uji dari `Magi-Casper`:** `ping -c 3 192.240.4.59` dan `ping -c 3 192.240.4.74` berhasil ($0\%$ *packet loss*).
 * **Uji layanan TCP `5000` dari `Lilith`:** Pesan tercatat pada `/root/magi-5000.log` di `Magi-Casper`.
 
-![Bukti Nomor 11](assets/nomor11.png)
+![Bukti Nomor 11](bukti/nomor11.png)
 
 ---
 
@@ -433,7 +433,7 @@ iptables -A INPUT -p tcp --dport 5000 -j ACCEPT
 * `apt-get update` dan `ping -c 3 8.8.8.8` di `Magi-Casper` berhasil tanpa error.
 * Koneksi `nc` dari `Unit-00` (`192.240.4.68`) ke `192.240.4.58` port `5000` berhasil diterima di `/root/magi-5000.log`.
 
-![Bukti Nomor 12](assets/nomor12.png)
+![Bukti Nomor 12](bukti/nomor12.png)
 
 ---
 
@@ -471,7 +471,7 @@ Penggunaan target `REJECT --reject-with tcp-reset` mengirimkan paket TCP `RST` s
 * **Dari `Lilith` (`192.240.4.74`) dan `Magi-Melchior` (`192.240.4.60`):** `nc -zv` ke port `5000` dan `5001` langsung ditolak seketika (`Connection refused`).
 * **Dari `Magi-Balthasar`:** `ping -c 3 8.8.8.8` tetap berjalan normal ($0\%$ *packet loss*).
 
-![Bukti Nomor 13](assets/nomor13.png)
+![Bukti Nomor 13](bukti/nomor13.png)
 
 ---
 
@@ -528,7 +528,7 @@ Pengujian dilakukan dengan memeriksa `date -u` pada `Pen-Pen` lalu memodifikasi 
 1. **Kondisi Jadwal Cocok:** `Unit-01` dan `Lilith` berhasil melakukan `ping` ke `Pen-Pen`, sedangkan `Spy` tetap gagal.
 2. **Kondisi Jadwal Tidak Cocok:** `Unit-01`, `Lilith`, dan `Spy` ketiganya gagal melakukan `ping` ke `Pen-Pen`. Setelah pengujian, variabel dikembalikan ke jadwal asli (`01:00–09:00` dan `10:00–16:00` UTC).
 
-![Bukti Nomor 14](assets/nomor14.png)
+![Bukti Nomor 14](bukti/nomor14.png)
 
 ---
 
@@ -560,7 +560,7 @@ Aturan pembatasan `echo-request` diletakkan **sebelum** aturan `ESTABLISHED,RELA
 * **Uji banjir ping (`ping -i 0.1 -c 50 192.240.4.106` dari `Lilith`):** Sebagian besar paket hilang (*packet loss* tinggi) dan counter `pkts` pada rule `DROP` di `iptables -L INPUT -v -n` meningkat.
 * **Uji ping normal setelah jeda $>3$ detik (`ping -i 3 -c 4 192.240.4.106`):** Seluruh paket berhasil ($0\%$ *packet loss*).
 
-![Bukti Nomor 15](assets/nomor15.png)
+![Bukti Nomor 15](bukti/nomor15.png)
 
 ---
 
@@ -591,7 +591,7 @@ done
   * `nc -w 2 192.240.4.106` ke port `80` membalas `Welcome to Tokyo3-Core` dan port `8080` membalas `syifa imutz`.
 * **Dari `Tokyo3-Core`:** `iptables -L INPUT -v -n` menunjukkan kenaikan counter `pkts` dan `bytes` pada ketiga rule `LOG` berprefix `SCAN-NERV:`.
 
-![Bukti Nomor 16](assets/nomor16.png)
+![Bukti Nomor 16](bukti/nomor16.png)
 
 ---
 
@@ -618,7 +618,7 @@ Aturan `DNAT` pada rantai `PREROUTING` tabel `nat` mengganti alamat IP tujuan pa
 * `ping -c 3 192.240.4.82` dari `Magi-Casper` tetap dibalas oleh `Zeruel`.
 * Perintah `conntrack -L` di `Fuyutsuki` menampilkan pemetaan aliran TCP `[ASSURED]` antara `192.240.4.58`, `192.240.4.82`, dan `192.240.3.194`.
 
-![Bukti Nomor 17](assets/nomor17.png)
+![Bukti Nomor 17](bukti/nomor17.png)
 
 ---
 
@@ -647,7 +647,7 @@ iptables -A FORWARD -i eth0 -j DROP
 * **Dari `Magi-Casper` (`192.240.4.58`, bagian dari `192.240.4.56/29`):** `ping -c 3 192.240.4.82` ke `Zeruel` berhasil ($0\%$ *packet loss*).
 * **Dari `Lilith` (`192.240.4.74`):** `ping -c 3 -W 2 192.240.4.82` ke `Zeruel` gagal ($100\%$ *packet loss*).
 
-![Bukti Nomor 18](assets/nomor18.png)
+![Bukti Nomor 18](bukti/nomor18.png)
 
 ---
 
@@ -677,7 +677,7 @@ Mengisolasi total node pengkhianat `Armisael` (`192.240.4.83`) dari seluruh jari
 * **Dari `Armisael` (`192.240.4.83`):** `ping` dan `nc` ke `8.8.8.8` (TCP `53`), `Zeruel` (`192.240.4.82` TCP `9000`), serta `Lilith` (`192.240.4.74` TCP `9000`) seluruhnya gagal.
 * **Dari `Zeruel` (`192.240.4.82`):** `ping` dan `nc` ke `8.8.8.8` (TCP `53`) serta `Lilith` (`192.240.4.74` TCP `9000`) seluruhnya berhasil.
 
-![Bukti Nomor 19](assets/nomor19.png)
+![Bukti Nomor 19](bukti/nomor19.png)
 
 ---
 
@@ -713,6 +713,6 @@ Agar pemulihan berulang tidak menghasilkan error `RTNETLINK answers: File exists
 | **Magi-Balthasar** | `17` | `17` | `4` | Tidak ada rute ganda | `nc` dari `Lilith` ke port `5000` ditolak (`Connection refused`) |
 | **Tokyo3-Core** | `11` | `11` | `4` | Tidak ada rute ganda | `nc` dari `Dummy-Plug` ke port `22` ditolak (`Connection refused`) |
 
-![Bukti Nomor 20](assets/nomor20.png)
+![Bukti Nomor 20](bukti/nomor20.png)
 
 ---
