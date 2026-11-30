@@ -472,6 +472,8 @@ Penggunaan target `REJECT --reject-with tcp-reset` mengirimkan paket TCP `RST` s
 * **Dari `Magi-Balthasar`:** `ping -c 3 8.8.8.8` tetap berjalan normal ($0\%$ *packet loss*).
 
 ![Bukti Nomor 13](bukti/nomor13.png)
+![Bukti Nomor 13a](bukti/nomor13a.png)
+![Bukti Nomor 13b](bukti/nomor13b.png)
 
 ---
 
