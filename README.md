@@ -364,3 +364,355 @@ Menurut catatan perbaikan, aturan NAT yang keliru di Misato dan Gendou dihapus. 
 Setelah perbaikan, Unit-01 menerima **3/3 balasan dari `8.8.8.8`** dan **3/3 balasan dari Lilith (`192.240.4.74`)**. Screenshot merekam kedua uji dari Unit-01. Rincian aturan NAT yang dihapus dan output uji Spy sebelum perbaikan tidak tercantum dalam bukti.
 
 ![Bukti soal 10](./bukti/bukti-soal10.png)
+
+## Nomor 11: Casper Harus Jadi Hantu (`Magi-Casper`)
+
+### Tujuan
+Menyembunyikan keberadaan `Magi-Casper` (`192.240.4.58`) dari permintaan `ping` masuk dari seluruh perangkat (termasuk perangkat satu switch seperti `Magi-Balthasar`), tetapi tetap mengizinkan `Magi-Casper` melakukan `ping` keluar serta mempertahankan layanan listener TCP port `5000`.
+
+### Konfigurasi (`/root/nomor11.sh` di `Magi-Casper`)
+```bash
+#!/bin/bash
+iptables -F INPUT
+iptables -P INPUT ACCEPT
+
+# Izinkan loopback dan paket balasan (termasuk echo-reply untuk ping yang dimulai Casper)
+iptables -A INPUT -i lo -j ACCEPT
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# Tolak semua permintaan ping (ICMP echo-request) yang masuk ke Casper
+iptables -A INPUT -p icmp --icmp-type echo-request -j DROP
+```
+
+### Analisis Teknis
+Aturan secara spesifik membuang paket ICMP bertipe `echo-request` (kode tipe `8`) pada rantai `INPUT`. Ketika `Magi-Casper` mengirim `ping` ke luar, paket yang keluar adalah `echo-request`, dan paket yang kembali adalah `echo-reply` (kode tipe `0`) yang memiliki status koneksi `ESTABLISHED`, sehingga tetap diterima oleh aturan kedua.
+
+### Pengujian & Bukti Output
+* **Uji dari `Magi-Balthasar` (`192.240.4.59`) dan `Lilith` (`192.240.4.74`):** `ping -c 3 -W 2 192.240.4.58` gagal ($100\%$ *packet loss*).
+* **Uji dari `Magi-Casper`:** `ping -c 3 192.240.4.59` dan `ping -c 3 192.240.4.74` berhasil ($0\%$ *packet loss*).
+* **Uji layanan TCP `5000` dari `Lilith`:** Pesan tercatat pada `/root/magi-5000.log` di `Magi-Casper`.
+
+![Bukti Nomor 11](assets/nomor11.png)
+
+---
+
+## Nomor 12: Teknisi yang Kelewat Semangat (`Magi-Casper`)
+
+### Tujuan
+Mendiagnosis gangguan akibat eksekusi skrip sabotase `/root/break_fw.sh` pada `Magi-Casper`, lalu memulihkan koneksi keluar (`ping 8.8.8.8` dan `apt-get update`) serta layanan TCP `5000` tanpa membatalkan kebijakan *hardening* (`INPUT DROP` dan penolakan `ping` masuk).
+
+### Diagnosis Penyebab & Penjelasan Gejala
+Setelah menjalankan `sh /root/break_fw.sh` dan memeriksa `iptables -S`, ditemukan empat penyebab kerusakan:
+1. **Blokir DNS pada rantai `OUTPUT` (`-A OUTPUT -p udp --dport 53 -j DROP`):** Membuang seluruh kueri DNS keluar sehingga `apt-get update` gagal menerjemahkan domain (`Temporary failure resolving 'deb.debian.org'`).
+2. **Kebijakan `INPUT DROP` tanpa aturan `ESTABLISHED,RELATED`:** Paket balasan HTTP/HTTPS dari repositori Debian maupun paket balasan `ping` (`echo-reply`) dibuang saat tiba kembali di `Magi-Casper`.
+3. **Blokir seluruh protokol ICMP masuk (`-A INPUT -p icmp -j DROP`):** Membuang seluruh tipe paket ICMP masuk termasuk `echo-reply`, sehingga `ping 8.8.8.8` dari `Magi-Casper` ikut gagal.
+4. **Tidak ada aturan `ACCEPT` untuk TCP port `5000`:** Karena policy `INPUT` diubah menjadi `DROP`, seluruh koneksi masuk ke layanan MAGI port `5000` (seperti dari `Unit-00`) terblokir.
+
+### Konfigurasi Perbaikan (`/root/nomor12.sh` di `Magi-Casper`)
+```bash
+#!/bin/bash
+iptables -F INPUT
+iptables -F OUTPUT
+iptables -P INPUT DROP
+iptables -P FORWARD DROP
+iptables -P OUTPUT ACCEPT
+
+# Izinkan loopback dan seluruh balasan koneksi keluar (DNS, apt-get, echo-reply ping)
+iptables -A INPUT -i lo -j ACCEPT
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# Tolak permintaan ping (echo-request) masuk dari luar
+iptables -A INPUT -p icmp --icmp-type echo-request -j DROP
+
+# Izinkan koneksi masuk ke layanan MAGI TCP 5000
+iptables -A INPUT -p tcp --dport 5000 -j ACCEPT
+```
+
+### Pengujian & Bukti Output
+* `iptables -S` menunjukkan `-P INPUT DROP` tetap aktif serta aturan `echo-request DROP` dipertahankan.
+* `apt-get update` dan `ping -c 3 8.8.8.8` di `Magi-Casper` berhasil tanpa error.
+* Koneksi `nc` dari `Unit-00` (`192.240.4.68`) ke `192.240.4.58` port `5000` berhasil diterima di `/root/magi-5000.log`.
+
+![Bukti Nomor 12](assets/nomor12.png)
+
+---
+
+## Nomor 13: Brankas Balthasar (`Magi-Balthasar`)
+
+### Tujuan
+Membatasi akses ke layanan TCP port `5000` dan `5001` pada `Magi-Balthasar` (`192.240.4.59`) hanya untuk `Magi-Casper` (`192.240.4.58`) dan seluruh **Pilot** (`Unit-01`: `192.240.4.66`, `Unit-02`: `192.240.4.67`, `Unit-00`: `192.240.4.68`, `Sachiel`: `192.240.3.130`). Klien lain (termasuk tetangga satu switch seperti `Magi-Melchior`) harus langsung ditolak seketika tanpa menggantung (*timeout*).
+
+### Konfigurasi (`/root/nomor13.sh` di `Magi-Balthasar`)
+```bash
+#!/bin/bash
+iptables -F INPUT
+iptables -P INPUT ACCEPT
+
+iptables -A INPUT -i lo -j ACCEPT
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# Daftar IP yang diizinkan: Magi-Casper dan semua Pilot
+ALLOWED_IPS="192.240.4.58 192.240.4.66 192.240.4.67 192.240.4.68 192.240.3.130"
+for IP in $ALLOWED_IPS; do
+  iptables -A INPUT -p tcp -s "$IP" --dport 5000 -j ACCEPT
+  iptables -A INPUT -p tcp -s "$IP" --dport 5001 -j ACCEPT
+done
+
+# Tolak seketika (TCP RST) semua sumber lain pada port 5000 dan 5001
+iptables -A INPUT -p tcp --dport 5000 -j REJECT --reject-with tcp-reset
+iptables -A INPUT -p tcp --dport 5001 -j REJECT --reject-with tcp-reset
+```
+
+### Analisis Teknis
+Penggunaan target `REJECT --reject-with tcp-reset` mengirimkan paket TCP `RST` secara langsung kepada pengirim yang tidak terdaftar, sehingga aplikasi klien segera menerima status `Connection refused` alih-alih menunggu hingga batas waktu habis (*timeout*).
+
+### Pengujian & Bukti Output
+* **Dari `Unit-01` (`192.240.4.66`):** Koneksi `nc` ke port `5000` dan `5001` berhasil.
+* **Dari `Lilith` (`192.240.4.74`) dan `Magi-Melchior` (`192.240.4.60`):** `nc -zv` ke port `5000` dan `5001` langsung ditolak seketika (`Connection refused`).
+* **Dari `Magi-Balthasar`:** `ping -c 3 8.8.8.8` tetap berjalan normal ($0\%$ *packet loss*).
+
+![Bukti Nomor 13](assets/nomor13.png)
+
+---
+
+## Nomor 14: Jam Kunjungan Sang Pinguin (`Pen-Pen`)
+
+### Tujuan
+Mengatur pembatasan akses `ping` dan TCP port `80` pada `Pen-Pen` (`192.240.3.194`) berdasarkan kelompok pengirim dan jadwal waktu tanpa mengubah jam sistem container:
+* **Pilot:** `08.00–16.00 WIB` Senin–Jumat $\rightarrow$ `01:00–09:00 UTC` (`Mon,Tue,Wed,Thu,Fri`).
+* **Staf Geofront (`Lilith`, `Adam`):** `17.00–23.00 WIB` setiap hari $\rightarrow$ `10:00–16:00 UTC`.
+* **Terduga Dummy System (`Dummy-Plug`, `Entry-Plug`, `Spy`):** Selalu ditolak.
+* **Lainnya:** Bebas tanpa pembatasan.
+
+### Konfigurasi (`/root/nomor14.sh` di `Pen-Pen`)
+```bash
+#!/bin/bash
+# Variabel jadwal wajib (UTC = WIB - 7 jam)
+PILOT_START="01:00"
+PILOT_STOP="09:00"
+PILOT_DAYS="Mon,Tue,Wed,Thu,Fri"
+STAF_START="10:00"
+STAF_STOP="16:00"
+
+iptables -F INPUT
+iptables -P INPUT ACCEPT
+
+iptables -A INPUT -i lo -j ACCEPT
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# 1. Terduga Dummy System: selalu ditolak untuk ping dan TCP 80
+for IP in 192.240.4.50 192.240.4.51 192.240.4.102; do
+  iptables -A INPUT -s "$IP" -p icmp --icmp-type echo-request -j DROP
+  iptables -A INPUT -s "$IP" -p tcp --dport 80 -j REJECT --reject-with tcp-reset
+done
+
+# 2. Pilot: izinkan hanya pada jam & hari jadwal, tolak di luar jadwal
+for IP in 192.240.4.66 192.240.4.67 192.240.4.68 192.240.3.130; do
+  iptables -A INPUT -s "$IP" -p icmp --icmp-type echo-request -m time --timestart "$PILOT_START" --timestop "$PILOT_STOP" --weekdays "$PILOT_DAYS" -j ACCEPT
+  iptables -A INPUT -s "$IP" -p tcp --dport 80 -m time --timestart "$PILOT_START" --timestop "$PILOT_STOP" --weekdays "$PILOT_DAYS" -j ACCEPT
+  iptables -A INPUT -s "$IP" -p icmp --icmp-type echo-request -j DROP
+  iptables -A INPUT -s "$IP" -p tcp --dport 80 -j REJECT --reject-with tcp-reset
+done
+
+# 3. Staf Geofront: izinkan hanya pada jam jadwal setiap hari, tolak di luar jadwal
+for IP in 192.240.4.74 192.240.4.75; do
+  iptables -A INPUT -s "$IP" -p icmp --icmp-type echo-request -m time --timestart "$STAF_START" --timestop "$STAF_STOP" -j ACCEPT
+  iptables -A INPUT -s "$IP" -p tcp --dport 80 -m time --timestart "$STAF_START" --timestop "$STAF_STOP" -j ACCEPT
+  iptables -A INPUT -s "$IP" -p icmp --icmp-type echo-request -j DROP
+  iptables -A INPUT -s "$IP" -p tcp --dport 80 -j REJECT --reject-with tcp-reset
+done
+```
+
+### Pengujian & Bukti Output
+Pengujian dilakukan dengan memeriksa `date -u` pada `Pen-Pen` lalu memodifikasi variabel jadwal di bagian atas skrip tanpa mengubah jam sistem:
+1. **Kondisi Jadwal Cocok:** `Unit-01` dan `Lilith` berhasil melakukan `ping` ke `Pen-Pen`, sedangkan `Spy` tetap gagal.
+2. **Kondisi Jadwal Tidak Cocok:** `Unit-01`, `Lilith`, dan `Spy` ketiganya gagal melakukan `ping` ke `Pen-Pen`. Setelah pengujian, variabel dikembalikan ke jadwal asli (`01:00–09:00` dan `10:00–16:00` UTC).
+
+![Bukti Nomor 14](assets/nomor14.png)
+
+---
+
+## Nomor 15: Banjir Ping di Pusat Komando (`Tokyo3-Core`)
+
+### Tujuan
+Membatasi `Tokyo3-Core` (`192.240.4.106`) agar hanya membalas maksimal $5$ permintaan `ping` per detik (`5/sec`) dan membuang kelebihannya, tanpa membatasi `ping` normal di bawah batas maupun `ping` keluar dari `Tokyo3-Core` sendiri.
+
+### Konfigurasi (`/root/nomor15.sh` di `Tokyo3-Core`)
+```bash
+#!/bin/bash
+iptables -F INPUT
+iptables -P INPUT ACCEPT
+
+iptables -A INPUT -i lo -j ACCEPT
+
+# Batasi ICMP echo-request masuk maksimal 5/detik (wajib diletakkan SEBELUM ESTABLISHED)
+iptables -A INPUT -p icmp --icmp-type echo-request -m limit --limit 5/sec --limit-burst 5 -j ACCEPT
+iptables -A INPUT -p icmp --icmp-type echo-request -j DROP
+
+# Izinkan paket balasan lainnya (termasuk echo-reply saat Tokyo3-Core ping keluar)
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+```
+
+### Analisis Teknis
+Aturan pembatasan `echo-request` diletakkan **sebelum** aturan `ESTABLISHED,RELATED`. Hal ini krusial karena pada sesi banjir `ping` (`ping -i 0.1 -c 50`), seluruh paket menggunakan ID sesi ICMP yang sama sehingga paket ke-$2$ hingga ke-$50$ dianggap `ESTABLISHED` oleh modul `conntrack`; apabila aturan `ESTABLISHED` berada di atas, seluruh paket banjir akan lolos tanpa terbatasi.
+
+### Pengujian & Bukti Output
+* **Uji banjir ping (`ping -i 0.1 -c 50 192.240.4.106` dari `Lilith`):** Sebagian besar paket hilang (*packet loss* tinggi) dan counter `pkts` pada rule `DROP` di `iptables -L INPUT -v -n` meningkat.
+* **Uji ping normal setelah jeda $>3$ detik (`ping -i 3 -c 4 192.240.4.106`):** Seluruh paket berhasil ($0\%$ *packet loss*).
+
+![Bukti Nomor 15](assets/nomor15.png)
+
+---
+
+## Nomor 16: Pencuri yang Mencoba Setiap Pintu (`Tokyo3-Core`)
+
+### Tujuan
+Mencatat setiap upaya koneksi TCP dari `Dummy-Plug` (`192.240.4.51`) ke port sensitif `22`, `23`, dan `3306` di `Tokyo3-Core` (`192.240.4.106`) dengan prefix log persis `SCAN-NERV:` lalu menolaknya seketika, sembari mempertahankan layanan normal pada port `80` dan `8080`.
+
+### Konfigurasi (`/root/nomor16.sh` di `Tokyo3-Core`)
+```bash
+#!/bin/bash
+iptables -F INPUT
+iptables -P INPUT ACCEPT
+
+iptables -A INPUT -i lo -j ACCEPT
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# Catat percobaan TCP dari Dummy-Plug ke port 22, 23, 3306 lalu tolak seketika
+for PORT in 22 23 3306; do
+  iptables -A INPUT -p tcp -s 192.240.4.51 --dport "$PORT" -j LOG --log-prefix "SCAN-NERV:"
+  iptables -A INPUT -p tcp -s 192.240.4.51 --dport "$PORT" -j REJECT --reject-with tcp-reset
+done
+```
+
+### Pengujian & Bukti Output
+* **Dari `Dummy-Plug` (`192.240.4.51`):**
+  * `nc -zv -w 2 192.240.4.106` ke port `22`, `23`, dan `3306` langsung ditolak seketika (`Connection refused`).
+  * `nc -w 2 192.240.4.106` ke port `80` membalas `Welcome to Tokyo3-Core` dan port `8080` membalas `syifa imutz`.
+* **Dari `Tokyo3-Core`:** `iptables -L INPUT -v -n` menunjukkan kenaikan counter `pkts` dan `bytes` pada ketiga rule `LOG` berprefix `SCAN-NERV:`.
+
+![Bukti Nomor 16](assets/nomor16.png)
+
+---
+
+## Nomor 17: Sihir Hitam di Jalur Paket (`Fuyutsuki`, `Pen-Pen`, `Zeruel`)
+
+### Tujuan
+Mengalihkan secara transparan seluruh koneksi TCP dari `Magi-Casper` (`192.240.4.58`) yang ditujukan ke `Zeruel` (`192.240.4.82`) melalui router gateway `Switch-Terminal` (**Fuyutsuki**) agar masuk ke `Pen-Pen` (`192.240.3.194`), tanpa mengalihkan lalu lintas `ping` (ICMP).
+
+### Konfigurasi (`/root/nomor17.sh` di `Fuyutsuki`)
+```bash
+#!/bin/bash
+iptables -t nat -F PREROUTING
+
+# Alihkan seluruh koneksi TCP dari Magi-Casper ke Zeruel agar masuk ke Pen-Pen
+iptables -t nat -A PREROUTING -p tcp -s 192.240.4.58 -d 192.240.4.82 -j DNAT --to-destination 192.240.3.194
+```
+
+### Analisis Teknis
+Aturan `DNAT` pada rantai `PREROUTING` tabel `nat` mengganti alamat IP tujuan paket TCP dari `192.240.4.82` menjadi `192.240.3.194`. Karena jalur pulang dari `Pen-Pen` (`Pen-Pen` $\rightarrow$ `Maya` $\rightarrow$ `Fuyutsuki` $\rightarrow$ `Magi-Casper`) melewati `Fuyutsuki` kembali, mekanisme *connection tracking* (`conntrack`) otomatis membalikkan alamat sumber paket balasan seolah berasal dari `Zeruel` (`192.240.4.82`), sehingga `Magi-Casper` tidak menyadarinya.
+
+### Pengujian & Bukti Output
+* Listener `nc -l -p 9000` dinyalakan pada `Pen-Pen` dan `Zeruel`.
+* Pesan yang dikirim `Magi-Casper` ke `192.240.4.82:9000` tercatat pada log `Pen-Pen`, sedangkan log `Zeruel` tetap kosong.
+* `ping -c 3 192.240.4.82` dari `Magi-Casper` tetap dibalas oleh `Zeruel`.
+* Perintah `conntrack -L` di `Fuyutsuki` menampilkan pemetaan aliran TCP `[ASSURED]` antara `192.240.4.58`, `192.240.4.82`, dan `192.240.3.194`.
+
+![Bukti Nomor 17](assets/nomor17.png)
+
+---
+
+## Nomor 18: Gerbang Monolith dan Radar (`Shigeru`)
+
+### Tujuan
+Melindungi zona sensitif (`Switch-Monolith` dan `Switch-Radar`) di router **Shigeru** dengan memblokir seluruh koneksi baru yang masuk dari sisi **Gendou** (`eth0`), kecuali permintaan `ping` yang berasal dari subnet `Switch-Terminal` (`192.240.4.56/29`). Pemblokiran harus berbasis interface masuk agar subnet luar baru di masa mendatang otomatis ikut terblokir.
+
+### Konfigurasi (`/root/nomor18.sh` di `Shigeru`)
+```bash
+#!/bin/bash
+iptables -F FORWARD
+iptables -P FORWARD ACCEPT
+
+# 1. Izinkan balasan untuk koneksi yang dimulai dari dalam zona (Monolith & Radar)
+iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# 2. Pengecualian: izinkan ping (ICMP echo-request) masuk dari subnet Terminal (192.240.4.56/29)
+iptables -A FORWARD -i eth0 -s 192.240.4.56/29 -p icmp --icmp-type echo-request -j ACCEPT
+
+# 3. Tolak seluruh koneksi masuk baru lainnya dari sisi Gendou (eth0)
+iptables -A FORWARD -i eth0 -j DROP
+```
+
+### Pengujian & Bukti Output
+* **Dari `Magi-Casper` (`192.240.4.58`, bagian dari `192.240.4.56/29`):** `ping -c 3 192.240.4.82` ke `Zeruel` berhasil ($0\%$ *packet loss*).
+* **Dari `Lilith` (`192.240.4.74`):** `ping -c 3 -W 2 192.240.4.82` ke `Zeruel` gagal ($100\%$ *packet loss*).
+
+![Bukti Nomor 18](assets/nomor18.png)
+
+---
+
+## Nomor 19: Hukuman untuk Sang Pengkhianat (`Shigeru` & `Zeruel`)
+
+### Tujuan
+Mengisolasi total node pengkhianat `Armisael` (`192.240.4.83`) dari seluruh jaringan luar, gateway (`Shigeru`), maupun tetangga satu switch (`Zeruel`: `192.240.4.82`), **tanpa memasang aturan di dalam `Armisael` sendiri** dan tanpa mengganggu konektivitas `Zeruel`.
+
+### Konfigurasi
+1. **Di router gateway `Shigeru` (`/root/nomor19.sh`)** — memblokir seluruh lalu lintas L3 dari/ke `Armisael` menuju gateway dan seluruh jaringan luar:
+   ```bash
+   #!/bin/bash
+   iptables -I INPUT 1 -s 192.240.4.83 -j DROP
+   iptables -I OUTPUT 1 -d 192.240.4.83 -j DROP
+   iptables -I FORWARD 1 -s 192.240.4.83 -j DROP
+   iptables -I FORWARD 2 -d 192.240.4.83 -j DROP
+   ```
+2. **Di host tetangga satu switch `Zeruel` (`/root/nomor19.sh`)** — memblokir komunikasi langsung L2 melalui `Switch-Monolith` antara `Armisael` dan `Zeruel`:
+   ```bash
+   #!/bin/bash
+   iptables -I INPUT 1 -s 192.240.4.83 -j DROP
+   iptables -I OUTPUT 1 -d 192.240.4.83 -j DROP
+   ```
+
+### Pengujian & Bukti Output
+* Listener TCP `9000` dijalankan pada `Armisael`, `Zeruel`, dan `Lilith`.
+* **Dari `Armisael` (`192.240.4.83`):** `ping` dan `nc` ke `8.8.8.8` (TCP `53`), `Zeruel` (`192.240.4.82` TCP `9000`), serta `Lilith` (`192.240.4.74` TCP `9000`) seluruhnya gagal.
+* **Dari `Zeruel` (`192.240.4.82`):** `ping` dan `nc` ke `8.8.8.8` (TCP `53`) serta `Lilith` (`192.240.4.74` TCP `9000`) seluruhnya berhasil.
+
+![Bukti Nomor 19](assets/nomor19.png)
+
+---
+
+## Nomor 20: Uji Kebakaran Geofront (`Shigeru`, `Magi-Balthasar`, `Tokyo3-Core`)
+
+### Tujuan
+Menguji kesiapan pemulihan bencana (*disaster recovery*) pada tiga node yang dipilih (**Shigeru** sebagai router, **Magi-Balthasar** sebagai host, dan **Tokyo3-Core** sebagai host) dengan menyimpan aturan ke berkas `.rules`, menghapus seluruh aturan `iptables` (termasuk tabel `nat`) serta rute tambahan, lalu menjalankan pemulihan `iptables-restore` dan skrip rute dua kali berturut-turut secara idempoten.
+
+### Konfigurasi & Mekanisme Pemulihan
+Agar pemulihan berulang tidak menghasilkan error `RTNETLINK answers: File exists` maupun duplikasi tabel routing, setiap skrip rute menggunakan perintah `ip route replace`:
+* **Shigeru (`/root/shigeru.rules` & `/root/shigeru-route.sh`):**
+  ```bash
+  #!/bin/bash
+  ip route replace default via 192.240.4.129
+  ip route replace 192.240.4.88/29 via 192.240.4.162
+  ```
+* **Magi-Balthasar (`/root/balthasar.rules` & `/root/balthasar-route.sh`):**
+  ```bash
+  #!/bin/bash
+  ip route replace default via 192.240.4.57
+  ```
+* **Tokyo3-Core (`/root/tokyo3.rules` & `/root/tokyo3-route.sh`):**
+  ```bash
+  #!/bin/bash
+  ip route replace default via 192.240.4.105
+  ```
+
+### Hasil Perbandingan Pemulihan Pertama & Kedua
+
+| Node | Baris `iptables -S` (Pemulihan 1) | Baris `iptables -S` (Pemulihan 2) | Baris `iptables -t nat -S` (1 & 2) | Kondisi Tabel `ip route` | Uji Fungsi Pasca-Pemulihan |
+| :--- | :---: | :---: | :---: | :--- | :--- |
+| **Shigeru** | `10` | `10` | `4` | Tidak ada rute ganda | Akses ke `Zeruel` aktif kembali & filter zona berjalan |
+| **Magi-Balthasar** | `17` | `17` | `4` | Tidak ada rute ganda | `nc` dari `Lilith` ke port `5000` ditolak (`Connection refused`) |
+| **Tokyo3-Core** | `11` | `11` | `4` | Tidak ada rute ganda | `nc` dari `Dummy-Plug` ke port `22` ditolak (`Connection refused`) |
+
+![Bukti Nomor 20](assets/nomor20.png)
+
+---
