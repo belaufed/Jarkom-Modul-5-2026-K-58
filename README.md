@@ -531,7 +531,8 @@ Pengujian dilakukan dengan memeriksa `date -u` pada `Pen-Pen` lalu memodifikasi 
 2. **Kondisi Jadwal Tidak Cocok:** `Unit-01`, `Lilith`, dan `Spy` ketiganya gagal melakukan `ping` ke `Pen-Pen`. Setelah pengujian, variabel dikembalikan ke jadwal asli (`01:00–09:00` dan `10:00–16:00` UTC).
 
 ![Bukti Nomor 14](bukti/nomor14.png)
-
+![Bukti Nomor 14a](bukti/nomor14a.png)
+![Bukti Nomor 14b](bukti/nomor14b.png)
 ---
 
 ## Nomor 15: Banjir Ping di Pusat Komando (`Tokyo3-Core`)
