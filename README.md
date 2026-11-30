@@ -595,6 +595,7 @@ done
 * **Dari `Tokyo3-Core`:** `iptables -L INPUT -v -n` menunjukkan kenaikan counter `pkts` dan `bytes` pada ketiga rule `LOG` berprefix `SCAN-NERV:`.
 
 ![Bukti Nomor 16](bukti/nomor16.png)
+![Bukti Nomor 16a](bukti/nomor16a.png)
 
 ---
 
@@ -651,6 +652,7 @@ iptables -A FORWARD -i eth0 -j DROP
 * **Dari `Lilith` (`192.240.4.74`):** `ping -c 3 -W 2 192.240.4.82` ke `Zeruel` gagal ($100\%$ *packet loss*).
 
 ![Bukti Nomor 18](bukti/nomor18.png)
+![Bukti Nomor 18a](bukti/nomor18a.png)
 
 ---
 
@@ -681,6 +683,7 @@ Mengisolasi total node pengkhianat `Armisael` (`192.240.4.83`) dari seluruh jari
 * **Dari `Zeruel` (`192.240.4.82`):** `ping` dan `nc` ke `8.8.8.8` (TCP `53`) serta `Lilith` (`192.240.4.74` TCP `9000`) seluruhnya berhasil.
 
 ![Bukti Nomor 19](bukti/nomor19.png)
+![Bukti Nomor 19a](bukti/nomor19a.png)
 
 ---
 
@@ -717,5 +720,6 @@ Agar pemulihan berulang tidak menghasilkan error `RTNETLINK answers: File exists
 | **Tokyo3-Core** | `11` | `11` | `4` | Tidak ada rute ganda | `nc` dari `Dummy-Plug` ke port `22` ditolak (`Connection refused`) |
 
 ![Bukti Nomor 20](bukti/nomor20.png)
+![Bukti Nomor 20a](bukti/nomor20a.png)
 
 ---
